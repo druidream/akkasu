@@ -48,6 +48,8 @@ struct MainWindow: View {
                         Text("Cross-provider totals are a mixed ledger, not a comparable compute or cost figure.")
                             .foregroundStyle(.secondary)
                     }
+                    Text(snapshot.coverageNote)
+                        .foregroundStyle(.secondary)
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                         statCard("All time", snapshot.allTime)
                         statCard("Today", snapshot.today)
@@ -60,7 +62,7 @@ struct MainWindow: View {
                         Text("Cache hit ratio: hidden unless cached input is reported for the current slice.")
                             .foregroundStyle(.secondary)
                     }
-                    Text("Coverage: \(snapshot.allTime.coverage.rawValue). Undated records: \(snapshot.undatedCount). Timezone: \(snapshot.timezone).")
+                    Text("Coverage: \(snapshot.allTime.coverage.rawValue). Today: \(snapshot.today.coverage.rawValue). Undated records: \(snapshot.undatedCount). Timezone: \(snapshot.timezone).")
                         .foregroundStyle(.secondary)
                     Text("Display uses M/B by default. Exact values are shown beside each total.")
                         .font(.caption)
@@ -109,7 +111,7 @@ struct MainWindow: View {
                     TableColumn("Provider", value: \.label)
                     TableColumn("Coverage") { row in Text(row.coverage.rawValue) }
                     TableColumn("Input") { row in Text(TokenFormat.compact(row.input.field)) }
-                    TableColumn("Cached") { row in Text(row.cachedInput.displayUnknownIfIncomplete.display) }
+                    TableColumn("Cached") { row in Text(TokenFormat.compact(row.cachedInput.field)) }
                     TableColumn("Output") { row in Text(TokenFormat.compact(row.output.field)) }
                     TableColumn("Total") { row in Text(TokenFormat.compact(row.derivedTotal.field)) }
                 }
@@ -152,7 +154,7 @@ struct MainWindow: View {
     private var diagnostics: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Source diagnostics").font(.largeTitle)
-            Text("Unreadable sources are Unavailable, not zero.")
+            Text("Unavailable means usage cannot be read. Discovered means the source is present and not ingested. Known subtotals stay visible when coverage is partial.")
                 .foregroundStyle(.secondary)
             if let snapshot = model.snapshot {
                 Table(snapshot.diagnostics) {
@@ -200,22 +202,22 @@ struct MainWindow: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Token composition").font(.headline)
             labeled("Input", slice.input.field)
-            labeled("Cached input", slice.cachedInput.displayUnknownIfIncomplete)
-            labeled("Cache write", slice.cacheWrite.displayUnknownIfIncomplete)
+            labeled("Cached input", slice.cachedInput.field, partial: slice.cachedInput.isPartial)
+            labeled("Cache write", slice.cacheWrite.field, partial: slice.cacheWrite.isPartial)
             labeled("Output", slice.output.field)
-            labeled("Reasoning", slice.reasoning.displayUnknownIfIncomplete)
+            labeled("Reasoning", slice.reasoning.field, partial: slice.reasoning.isPartial)
             labeled("Derived total", slice.derivedTotal.field)
         }
     }
 
-    private func labeled(_ title: String, _ field: TokenField) -> some View {
+    private func labeled(_ title: String, _ field: TokenField, partial: Bool = false) -> some View {
         HStack {
             Text(title)
             Spacer()
             Text(TokenFormat.compact(field))
-            Text(field.display)
+            Text(partial ? "\(field.display) · partial" : field.display)
                 .foregroundStyle(.secondary)
-                .frame(width: 160, alignment: .trailing)
+                .frame(width: 200, alignment: .trailing)
         }
         .font(.body.monospacedDigit())
     }

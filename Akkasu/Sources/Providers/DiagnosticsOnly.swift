@@ -24,10 +24,10 @@ public enum DiagnosticsOnly {
         return SourceDiagnostic(
             id: "claude-code",
             tool: "claude-code",
-            status: .unavailable,
+            status: .discovered,
             path: root.path,
-            summary: "Diagnostics only, not ingested",
-            evidence: "jsonl=\(jsonl). \(stats). This release does not ingest Claude Code."
+            summary: "Discovered, not ingested",
+            evidence: "jsonl=\(jsonl). \(stats). Claude Code files are present. This release does not ingest them."
         )
     }
 
@@ -40,10 +40,10 @@ public enum DiagnosticsOnly {
         return SourceDiagnostic(
             id: "gemini-cli",
             tool: "gemini-cli",
-            status: .unavailable,
+            status: .discovered,
             path: tmp.path,
-            summary: "Diagnostics only, not ingested",
-            evidence: "chat jsonl=\(chats). Sample leftover session uses tokens.total = input + output + thoughts. This release does not ingest Gemini CLI."
+            summary: "Discovered, not ingested",
+            evidence: "chat jsonl=\(chats). Sample leftover session uses tokens.total = input + output + thoughts. Gemini CLI files are present. This release does not ingest them."
         )
     }
 

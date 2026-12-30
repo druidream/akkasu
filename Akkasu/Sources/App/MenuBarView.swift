@@ -21,6 +21,9 @@ struct MenuBarView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
+                Text(snapshot.coverageNote)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
                 ForEach(snapshot.byProvider) { provider in
                     HStack {
                         Text(provider.label)

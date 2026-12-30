@@ -292,6 +292,83 @@ final class AccountingContractTests: XCTestCase {
         XCTAssertEqual(result.records[0].recordType, "token_usage_record-zst")
     }
 
+    func testAntigravityProviderCoverageFollowsIncompleteSessions() {
+        let record = UsageRecord(
+            id: "a",
+            provider: "google",
+            tool: "antigravity",
+            sessionId: "s",
+            requestId: "r",
+            timestamp: Date(),
+            timezone: "UTC",
+            model: "g",
+            input: .reported(10),
+            cachedInput: .reported(0),
+            cacheWrite: .reported(0),
+            output: .reported(5),
+            reasoning: .unknown,
+            reportedTotal: .unknown,
+            derivedTotal: .derived(15),
+            sourcePath: "a",
+            recordType: "t",
+            parserVersion: "t",
+            coverage: .complete
+        )
+        let diagnostic = SourceDiagnostic(
+            id: "antigravity-desktop",
+            tool: "antigravity-desktop",
+            status: .partial,
+            path: "/tmp",
+            summary: "107 sessions, 40 incomplete, 0 parse errors",
+            evidence: "generations with no token fields"
+        )
+        let snapshot = Aggregation.snapshot(records: [record], diagnostics: [diagnostic], reconciliation: [])
+        XCTAssertEqual(snapshot.byProvider.first?.coverage, .partial)
+        XCTAssertEqual(snapshot.allTime.coverage, .partial)
+        XCTAssertEqual(snapshot.today.coverage, .partial)
+    }
+
+    func testDiscoveredSourcesStayDistinctFromUnavailableAndKeepKnownSubtotals() {
+        let agy = UsageRecord(
+            id: "a",
+            provider: "google",
+            tool: "antigravity",
+            sessionId: "s",
+            requestId: "r",
+            timestamp: Date(),
+            timezone: "UTC",
+            model: "g",
+            input: .reported(10),
+            cachedInput: .reported(90),
+            cacheWrite: .reported(0),
+            output: .reported(5),
+            reasoning: .unknown,
+            reportedTotal: .unknown,
+            derivedTotal: .derived(105),
+            sourcePath: "a",
+            recordType: "t",
+            parserVersion: "t",
+            coverage: .complete
+        )
+        var cursor = agy
+        cursor.id = "c"
+        cursor.provider = "cursor"
+        cursor.tool = "cursor"
+        cursor.cachedInput = .unknown
+        cursor.derivedTotal = .derived(15)
+        cursor.coverage = .partial
+        let diagnostics = [
+            SourceDiagnostic(id: "claude-code", tool: "claude-code", status: .discovered, path: "/tmp/.claude", summary: "Discovered, not ingested", evidence: "present"),
+            SourceDiagnostic(id: "grok-build", tool: "grok-build", status: .unavailable, path: "/tmp/.grok", summary: "Unavailable", evidence: "no numeric usage")
+        ]
+        let snapshot = Aggregation.snapshot(records: [agy, cursor], diagnostics: diagnostics, reconciliation: [])
+        XCTAssertEqual(snapshot.allTime.cachedInput.field.value, 90)
+        XCTAssertTrue(snapshot.allTime.cachedInput.isPartial)
+        XCTAssertEqual(Set(snapshot.uncoveredTools), Set(["claude-code", "grok-build"]))
+        XCTAssertTrue(snapshot.coverageNote.contains("ingested sources only"))
+        XCTAssertEqual(snapshot.allTime.coverage, .partial)
+    }
+
     func testReconciliationDelta() {
         let record = UsageRecord(
             id: "a",

@@ -80,14 +80,24 @@ public struct UsageSlice: Sendable, Equatable, Identifiable {
 
     public var cacheHitRatio: Double? {
         guard cachedInput.unknownCount == 0 else { return nil }
-        return Inclusion.cacheHitRatio(input: input.field, cachedInput: cachedInput.field)
+        if id == "codex" || label.hasPrefix("codex") {
+            return Inclusion.codexCacheHitRatio(input: input.field, cachedInput: cachedInput.field)
+        }
+        if id.hasPrefix("antigravity") || label.hasPrefix("antigravity") {
+            return Inclusion.cacheHitRatio(input: input.field, cachedInput: cachedInput.field)
+        }
+        return nil
+    }
+
+    public var hasKnownSubtotal: Bool {
+        derivedTotal.knownCount > 0
     }
 
     public var mixedLedger: Bool {
         false
     }
 
-    private static func merge(_ current: Coverage, _ next: Coverage) -> Coverage {
+    static func merge(_ current: Coverage, _ next: Coverage) -> Coverage {
         if current == .unavailable { return next }
         if current == .complete && next == .complete { return .complete }
         return .partial
@@ -109,6 +119,9 @@ public struct ObservatorySnapshot: Sendable {
     public var cacheHitRatio: Double?
     public var diagnostics: [SourceDiagnostic]
     public var reconciliation: [ReconciliationDelta]
+    public var ingestedTools: [String]
+    public var uncoveredTools: [String]
+    public var coverageNote: String
 }
 
 public enum Aggregation {
@@ -163,8 +176,19 @@ public enum Aggregation {
             }
         }
 
+        applyProviderCoverage(&byProvider, diagnostics: diagnostics)
+
+        let ingested = tools.sorted()
+        let uncovered = uncoveredTools(from: diagnostics, ingested: tools)
+        let observatoryPartial = !uncovered.isEmpty || diagnostics.contains { $0.status != .complete }
+
+        if allTime.records > 0 && observatoryPartial {
+            allTime.coverage = .partial
+        }
         if today.records == 0 {
             today.coverage = .unavailable
+        } else if observatoryPartial {
+            today.coverage = .partial
         }
 
         let dailySorted = daily.values.sorted { $0.id < $1.id }
@@ -175,8 +199,23 @@ public enum Aggregation {
         let mixed = tools.count > 1
         let cacheHit: Double? = {
             if mixed { return nil }
-            return allTime.cacheHitRatio
+            if tools == ["codex"] {
+                return Inclusion.codexCacheHitRatio(input: allTime.input.field, cachedInput: allTime.cachedInput.field)
+            }
+            if tools.contains(where: { $0.hasPrefix("antigravity") }) {
+                return allTime.cacheHitRatio
+            }
+            return nil
         }()
+
+        let coverageNote: String
+        if ingested.isEmpty {
+            coverageNote = "No ingested usage. Uncovered tools are not counted as zero."
+        } else if uncovered.isEmpty && !observatoryPartial {
+            coverageNote = "Totals include ingested sources only."
+        } else {
+            coverageNote = "Totals include ingested sources only: \(ingested.joined(separator: ", ")). Uncovered or incomplete sources are not counted as zero."
+        }
 
         let deltas = Reconciliation.deltas(
             entries: reconciliation,
@@ -198,8 +237,46 @@ public enum Aggregation {
             mixedLedger: mixed,
             cacheHitRatio: cacheHit,
             diagnostics: diagnostics,
-            reconciliation: deltas
+            reconciliation: deltas,
+            ingestedTools: ingested,
+            uncoveredTools: uncovered,
+            coverageNote: coverageNote
         )
+    }
+
+    private static func applyProviderCoverage(_ byProvider: inout [String: UsageSlice], diagnostics: [SourceDiagnostic]) {
+        for (tool, slice) in byProvider {
+            let related = diagnostics.filter { diagnostic in
+                family(diagnostic.tool) == family(tool)
+            }
+            let present = related.filter { $0.status != .unavailable }
+            guard !present.isEmpty else { continue }
+            let status: SourceStatus = present.contains(where: { $0.status != .complete }) ? .partial : .complete
+            var updated = slice
+            updated.coverage = UsageSlice.merge(slice.coverage, status.coverage)
+            byProvider[tool] = updated
+        }
+    }
+
+    private static func uncoveredTools(from diagnostics: [SourceDiagnostic], ingested: Set<String>) -> [String] {
+        var tools: [String] = []
+        for diagnostic in diagnostics {
+            let familyName = family(diagnostic.tool)
+            if ingested.contains(where: { family($0) == familyName }) { continue }
+            if diagnostic.status == .unavailable && diagnostic.summary == "Unavailable" && diagnostic.evidence.contains("missing") {
+                tools.append(diagnostic.tool)
+                continue
+            }
+            if diagnostic.status != .complete {
+                tools.append(diagnostic.tool)
+            }
+        }
+        return Array(Set(tools)).sorted()
+    }
+
+    private static func family(_ tool: String) -> String {
+        if tool.hasPrefix("antigravity") { return "antigravity" }
+        return tool
     }
 
     public static func dayKey(_ date: Date, calendar: Calendar) -> String {

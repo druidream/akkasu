@@ -40,7 +40,7 @@ public enum GrokBuildAdapter {
             for table in ["ItemTable", "cursorDiskKV"] {
                 try? sqlite.forEach("SELECT key, value FROM \(table)") { row in
                     guard let data = row["value"]?.data else { return }
-                    if let text = String(data: data, encoding: .utf8), let json = try? JSONSerialization.jsonObject(with: Data(text.utf8)) {
+                    if let json = decodeJSON(data) {
                         let found = extractUsage(json)
                         if !found.isEmpty {
                             plaintextHits += found.count
@@ -62,6 +62,9 @@ public enum GrokBuildAdapter {
             }
         }
 
+        let transcripts = probeTranscripts(root: root, records: &records)
+        let hostStore = probeHostStore(root: root)
+
         if records.isEmpty {
             return AdapterResult(
                 records: [],
@@ -72,7 +75,7 @@ public enum GrokBuildAdapter {
                         status: .unavailable,
                         path: sessions.path,
                         summary: "Unavailable",
-                        evidence: "Probed \(probed) sessions. No plaintext numeric usage records. Binary/non-UTF8 blobs with usage-like bytes: \(encryptedOrBinary). Transcripts are not treated as usage. Totals are not guessed."
+                        evidence: "Probed \(probed) sessions. No plaintext numeric usage records. Binary/non-UTF8 blobs with usage-like bytes: \(encryptedOrBinary). Transcripts: \(transcripts.files) files, \(transcripts.needles) usage-like strings, \(transcripts.numeric) numeric usage objects. Host store keys probed: \(hostStore). Encryption key values were not read. Totals are not guessed."
                     )
                 ]
             )
@@ -93,8 +96,73 @@ public enum GrokBuildAdapter {
         )
     }
 
+    private static func decodeJSON(_ data: Data) -> Any? {
+        if let json = try? JSONSerialization.jsonObject(with: data) {
+            return json
+        }
+        guard data.count > 4 else { return nil }
+        let length = data.prefix(4).withUnsafeBytes { raw -> UInt32 in
+            raw.load(as: UInt32.self).bigEndian
+        }
+        let payloadStart = 4
+        let payloadEnd = payloadStart + Int(length)
+        guard length > 0, payloadEnd <= data.count else { return nil }
+        let payload = data.subdata(in: payloadStart..<payloadEnd)
+        return try? JSONSerialization.jsonObject(with: payload)
+    }
+
+    private static func probeTranscripts(root: URL, records: inout [UsageRecord]) -> (files: Int, needles: Int, numeric: Int) {
+        let projects = root.appendingPathComponent("agent-host-daemon/projects")
+        guard let enumerator = FileManager.default.enumerator(at: projects, includingPropertiesForKeys: nil) else {
+            return (0, 0, 0)
+        }
+        var files = 0
+        var needles = 0
+        var numeric = 0
+        for case let url as URL in enumerator where url.pathExtension == "jsonl" {
+            files += 1
+            try? LineReader.forEachLine(at: url) { line in
+                if containsUsageNeedle(Data(line.utf8)) {
+                    needles += 1
+                }
+                guard let data = line.data(using: .utf8),
+                      let json = try? JSONSerialization.jsonObject(with: data)
+                else { return }
+                for usage in extractUsage(json) where usage.isNumericRecord {
+                    numeric += 1
+                    records.append(
+                        makeRecord(
+                            sessionId: url.deletingPathExtension().lastPathComponent,
+                            usage: usage,
+                            sourcePath: url.path
+                        )
+                    )
+                }
+            }
+        }
+        return (files, needles, numeric)
+    }
+
+    private static func probeHostStore(root: URL) -> String {
+        let db = root.appendingPathComponent("agent-host-daemon/data.sqlite")
+        guard FileManager.default.fileExists(atPath: db.path), let sqlite = try? ReadOnlySQLite(path: db) else {
+            return "missing"
+        }
+        var keys = 0
+        var encryptionKeyNames = 0
+        for table in ["ItemTable", "cursorDiskKV"] {
+            try? sqlite.forEach("SELECT key FROM \(table)") { row in
+                keys += 1
+                if let key = row["key"]?.string, key.localizedCaseInsensitiveContains("blobEncryptionKey") {
+                    encryptionKeyNames += 1
+                }
+            }
+        }
+        return "keys=\(keys) blobEncryptionKey_names=\(encryptionKeyNames)"
+    }
+
     private static func containsUsageNeedle(_ data: Data) -> Bool {
-        let needles = ["\"input_tokens\"", "\"output_tokens\"", "\"tokenCount\"", "\"prompt_tokens\""]
+        let needles = ["input_tokens", "output_tokens", "tokenCount", "prompt_tokens"]
         return needles.contains { needle in
             data.range(of: Data(needle.utf8)) != nil
         }
