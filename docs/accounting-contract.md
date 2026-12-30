@@ -50,6 +50,7 @@ Display uses Unknown or Unavailable. It does not substitute `0`.
 - Cursor `tokenCount` of `{inputTokens: 0, outputTokens: 0}` on tool or sibling bubbles is not a usage record.
 - Cursor cache, cache write, and reasoning are Unknown. Cache Hit Ratio is hidden unless cached input is reported.
 - Grok Build with no plaintext usage record is Unavailable.
+- Codex `cache_write_input_tokens` of `0` is a reported zero when the field is present.
 
 ## Inclusion rules
 
@@ -74,13 +75,17 @@ Cursor:
 - Derived total = input + output, labeled partial because cache is unknown.
 - Cache hit ratio is hidden.
 
-Codex, diagnostics only:
+Codex:
 
-- `usage` is incremental.
-- `thread_token_usage` is cumulative. Do not sum cumulative rows.
+- `token_usage_record.payload.usage` is incremental per `response_id`.
+- `turn_token_usage` is cumulative within a turn. Do not sum it.
+- `thread_token_usage` is cumulative within a thread. Do not sum it.
 - `total_tokens` = input + output.
 - Cached input is included in input. Do not add it again.
 - Reasoning is included in output. Do not add it again.
+- Cache hit ratio = cached input / input, only when both fields are reported.
+- Subagent and guardian threads keep their own usage records. Child rows store `parentId` and `subagentId`.
+- `threads.tokens_used` is a local counter, not the ledger source.
 
 Gemini CLI, diagnostics only:
 
@@ -101,6 +106,7 @@ Stable ids:
 - Antigravity: `antigravity:<sessionId>:<messageId|responseId|fallback>`
 - Cursor: `cursor:<composerId>:<usageUuid>` when the usage group has one token pair
 - Cursor fallback: `cursor:<composerId>:<bubbleId>` when `usageUuid` is missing or the group contains conflicting token pairs
+- Codex: `codex:<threadId>:<responseId>`
 - Grok Build: no usage rows while Unavailable
 
 Rescans upsert by stable id. Totals never grow just because the app scanned again.
@@ -124,7 +130,22 @@ Akkasu persists only ledger rows, diagnostics, and manual reconciliation entries
 | `partial` | Some usage is readable, but fields, timestamps, models, or sessions are missing |
 | `unavailable` | The source exists or is expected, but usage cannot be read |
 
+Source diagnostics use a separate status:
+
+| Status | Meaning |
+| --- | --- |
+| `complete` | The source was ingested and no incomplete sessions remain |
+| `partial` | The source was ingested, but some sessions or fields are missing |
+| `discovered` | The store is present and readable, and this release does not ingest it |
+| `unavailable` | The store is missing, or usage cannot be read |
+
 A source with Unavailable coverage contributes no zero totals.
+
+Provider coverage follows source completeness. Ingested Antigravity rows can be complete while the Antigravity provider stays partial because some sessions have generations with no token fields.
+
+Known subtotals stay visible when some fields are unknown. The slice is marked partial.
+
+All-time and Today coverage describe ingested sources only. They stay partial when another discovered, incomplete, or unreadable source is present. Uncovered tools are not counted as zero.
 
 Cross-provider totals are labeled as a mixed ledger. They are not a comparable compute or cost figure.
 

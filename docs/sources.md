@@ -2,7 +2,7 @@
 
 This inventory lists the local paths Akkasu inspects. Access is read-only. Akkasu does not write to these stores.
 
-## MVP sources
+## Ingested sources
 
 ### Antigravity Desktop
 
@@ -22,20 +22,25 @@ This inventory lists the local paths Akkasu inspects. Access is read-only. Akkas
 - Tables: `composerHeaders`, `cursorDiskKV`
 - Keys: `composerData:<composerId>`, `bubbleId:<composerId>:<bubbleId>`
 
+### Codex
+
+- Active rollouts: `~/.codex/sessions/**/*.jsonl`
+- Compressed historical rollouts: `~/.codex/sessions/**/*.jsonl.zst`
+- Archived rollouts: `~/.codex/archived_sessions/*`
+- Thread metadata: `~/.codex/state_5.sqlite` tables `threads` and `thread_spawn_edges`
+- Akkasu reads `id`, `model`, `thread_source`, and parent ids. It does not persist titles, previews, or first user messages.
+- Compressed files are decompressed to memory with the local `zstd` CLI. Source files are not rewritten.
+
 ### Grok Build
 
 - Sessions: `~/.grok/agent-host-daemon/sessions/<sessionId>/session.sqlite`
 - Session metadata: `meta.json`
 - Transcripts: `~/.grok/agent-host-daemon/projects/*/agent-transcripts/*.jsonl`
+- Host store: `~/.grok/agent-host-daemon/data.sqlite`
 - Usage fields stay Unavailable unless a plaintext numeric usage record is found.
+- Encryption key values are not read.
 
 ## Diagnostics-only sources
-
-### Codex
-
-- `~/.codex/sessions/**/*.jsonl`
-- `~/.codex/sessions/**/*.jsonl.zst`
-- `~/.codex/state_5.sqlite` table `threads.tokens_used`
 
 ### Claude Code
 
@@ -56,7 +61,7 @@ That store contains usage ledger rows, source diagnostics, and manual reconcilia
 
 ## Why these reads are required
 
-Akkasu needs read access to `~/.gemini`, `~/Library/Application Support/Cursor`, and `~/.grok` because those directories hold the local usage records. The MVP is an unsandboxed local app. Sandbox bookmarks would block these paths unless the user granted each one.
+Akkasu needs read access to `~/.gemini`, `~/Library/Application Support/Cursor`, `~/.grok`, and `~/.codex` because those directories hold the local usage records. The app is unsandboxed. Sandbox bookmarks would block these paths unless the user granted each one.
 
 ## Read-only rules
 

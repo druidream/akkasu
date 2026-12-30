@@ -4,12 +4,12 @@ Akkasu is a local-first macOS usage ledger for AI tools. It reads local records,
 
 Token usage is not compute, energy, or cost. Cross-provider totals are a mixed ledger.
 
-## What this MVP does
+## What this release does
 
 - Discovers Codex, Antigravity, Grok Build, Cursor, Claude Code, and Gemini CLI from local files
-- Ingests Antigravity and Cursor usage into `~/Library/Application Support/Akkasu/ledger.sqlite`
+- Ingests Antigravity, Cursor, and Codex usage into `~/Library/Application Support/Akkasu/ledger.sqlite`
 - Marks Grok Build Unavailable unless a later scan finds plaintext numeric usage records
-- Keeps Codex, Claude Code, and Gemini CLI in Source Diagnostics
+- Marks Claude Code and Gemini CLI as discovered when their files are present and not ingested
 - Shows menu bar and main window views for all-time, today, monthly, daily, provider, model, composition, peak day, coverage, reconciliation, and diagnostics
 - Displays M/B by default, with exact values
 - Treats Unknown as Unknown, not zero
@@ -46,15 +46,17 @@ Akkasu reads these paths read-only:
 
 - `~/.gemini/antigravity`
 - `~/Library/Application Support/Cursor/User/globalStorage/state.vscdb`
+- `~/.codex/sessions`
+- `~/.codex/archived_sessions`
+- `~/.codex/state_5.sqlite`
 - `~/.grok`
 
 Diagnostics also inspect:
 
-- `~/.codex`
 - `~/.claude`
 - `~/.gemini/tmp`
 
-See `docs/discovery.md`, `docs/sources.md`, and `docs/accounting-contract.md`.
+See `docs/discovery.md`, `docs/expansion-01.md`, `docs/sources.md`, and `docs/accounting-contract.md`.
 
 ## Privacy
 
@@ -66,7 +68,7 @@ See `docs/discovery.md`, `docs/sources.md`, and `docs/accounting-contract.md`.
 - Akkasu stores ledger rows, diagnostics, and manual reconciliation entries only
 - Prompts, responses, and source code are not persisted
 
-The MVP is an unsandboxed local app. Sandbox bookmarks would block `~/.gemini`, `~/Library/Application Support/Cursor`, and `~/.grok` unless each path was granted.
+The app is unsandboxed. Sandbox bookmarks would block `~/.gemini`, `~/Library/Application Support/Cursor`, `~/.grok`, and `~/.codex` unless each path was granted.
 
 SQLite sources are opened with `mode=ro`. Empty WAL files use `immutable=1`. If a WAL has frames, Akkasu copies the database and WAL to a temporary directory and reads the copy so the original files stay unchanged.
 
@@ -81,10 +83,12 @@ Akkasu depends on undocumented local log formats from third-party tools. If thos
 - Cursor model names are often missing. Unknown model is kept as its own bucket.
 - Cursor `costInCents` is not converted to tokens and is not treated as official billing.
 - Grok Build session blobs and transcripts may have no plaintext usage records. Grok Build is Unavailable in that case.
-- Codex `threads.tokens_used` does not match rollout usage totals. Historical Codex sessions that exist only as `.jsonl.zst` are not ingested in this MVP.
-- Claude Code local stats are sparse. Gemini CLI leftover data is diagnostics only.
+- Codex coverage stays partial when some rollouts have no usage records or when `thread_token_usage` does not match the sum of incremental `usage`.
+- Codex `threads.tokens_used` does not match rollout usage totals and is not the ledger source.
+- Claude Code and Gemini CLI are discovered when present and are not ingested in this release.
+- All-time and Today totals include ingested sources only. Uncovered tools are not counted as zero.
 - Official server usage and billing files were not found locally. Reconciliation uses manual entry.
-- Mixed Antigravity + Cursor totals add different provider semantics. They are not a comparable compute or cost figure.
+- Mixed Antigravity, Cursor, and Codex totals add different provider semantics. They are not a comparable compute or cost figure.
 - Third-party tools may change local log formats without notice. Akkasu then reports partial or Unavailable coverage for the affected source.
 
 ## License

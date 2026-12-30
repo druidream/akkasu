@@ -8,7 +8,7 @@ Akkasu is a personal usage ledger. Token counts are not compute, energy, or cost
 
 Discovery inventoried Codex, Antigravity, Grok Build, Cursor, Claude Code, and Gemini CLI.
 
-MVP ingestion is limited to Antigravity, Cursor, and Grok Build. The other tools appear in Source Diagnostics with evidence. They are not ingested as zero.
+Ingestion covers Antigravity, Cursor, and Codex. Grok Build stays Unavailable unless a later scan finds plaintext numeric usage. Claude Code and Gemini CLI appear as discovered sources when their files are present. They are not ingested as zero.
 
 ## Inventory
 
@@ -19,7 +19,7 @@ MVP ingestion is limited to Antigravity, Cursor, and Grok Build. The other tools
 | Antigravity CLI | `~/.gemini/antigravity-cli` | diagnostics |
 | Cursor | `~/Library/Application Support/Cursor/User/globalStorage/state.vscdb` | ingest |
 | Grok Build | `~/.grok/agent-host-daemon/sessions/*/session.sqlite` | diagnostics / Unavailable unless plaintext usage appears |
-| Codex | `~/.codex/sessions`, `~/.codex/state_5.sqlite` | diagnostics only |
+| Codex | `~/.codex/sessions`, `~/.codex/archived_sessions`, `~/.codex/state_5.sqlite` | ingest |
 | Claude Code | `~/.claude/stats-cache.json`, project jsonl | diagnostics only |
 | Gemini CLI | `~/.gemini/tmp/**/chats/*.jsonl` | diagnostics only |
 
@@ -96,17 +96,24 @@ Observed session layout:
 - Session tables: `ItemTable`, `cursorDiskKV`
 - Transcript jsonl files under `~/.grok/agent-host-daemon/projects/*/agent-transcripts`
 
-If a scan finds no plaintext usage record with numeric token fields, the MVP adapter reports Unavailable. It does not guess a total from encrypted or non-usage blobs. Source-code text that merely mentions token field names is not treated as usage.
+If a scan finds no plaintext usage record with numeric token fields, the adapter reports Unavailable. It does not guess a total from encrypted or non-usage blobs. Source-code text that merely mentions token field names is not treated as usage.
 
-## Codex, diagnostics only
+Later probes also checked length-prefixed blobs, transcripts, `data.sqlite` key names, and `daemon.log`. Transcript `turn_ended` rows store `type` and `status` only. Usage-like transcript strings were tool commands or source text. Encryption key values were not read.
+
+## Codex
 
 - Plain rollouts: `*.jsonl`
 - Compressed rollouts: `*.jsonl.zst`
-- `token_usage_record.usage` is incremental.
-- `total_tokens` = input + output. Cached input is included in input. Reasoning is included in output.
+- Archived rollouts: `~/.codex/archived_sessions`
+- `token_usage_record` is wrapped as `{timestamp, ordinal, type, payload}`
+- `payload.usage` is incremental per `response_id`
+- `turn_token_usage` is cumulative within a turn
 - `thread_token_usage` is cumulative across the thread
+- `total_tokens` = input + output. Cached input is included in input. Reasoning is included in output.
 - `threads.tokens_used` does not match the sum of rollout usage records
-- Historical sessions that exist only as `.jsonl.zst` are currently unread by Akkasu
+- `threads.rollout_path` stores a `.jsonl` path even when only `.jsonl.zst` exists
+- Subagent and guardian threads store their own usage
+- See `docs/expansion-01.md` for the live verification counts
 
 ## Claude Code, diagnostics only
 
@@ -126,5 +133,7 @@ Leftover chats under `~/.gemini/tmp/**/chats/*.jsonl` may contain `tokens.{input
 3. Antigravity can be ingested with reported token fields and cache hit ratio.
 4. Cursor can be ingested as partial input/output usage after `usageUuid` dedup.
 5. Grok Build stays Unavailable until a plaintext usage record is found.
-6. Codex, Claude Code, and Gemini CLI stay in diagnostics for this MVP.
-7. Official reconciliation requires manual entry.
+6. Codex is ingested from incremental `token_usage_record.payload.usage` rows, including compressed and archived rollouts.
+7. Claude Code and Gemini CLI stay discovered and not ingested.
+8. Official reconciliation requires manual entry.
+9. Provider coverage follows source completeness. All-time and Today totals include ingested sources only.
