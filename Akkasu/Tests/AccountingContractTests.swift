@@ -22,6 +22,44 @@ final class AccountingContractTests: XCTestCase {
         XCTAssertEqual(total, .derived(120))
     }
 
+    func testCodexAndAntigravityNormalizeCacheHitAndTotalSeparately() throws {
+        XCTAssertEqual(Inclusion.codexDerivedTotal(input: .reported(100), output: .reported(20)), .derived(120))
+        XCTAssertEqual(Inclusion.codexCacheHitRatio(input: .reported(100), cachedInput: .reported(80)), 0.8)
+        XCTAssertEqual(Inclusion.antigravityDerivedTotal(input: .reported(100), cachedInput: .reported(80), output: .reported(20)), .derived(200))
+        XCTAssertEqual(Inclusion.cacheHitRatio(input: .reported(100), cachedInput: .reported(80))!, 80.0 / 180.0, accuracy: 0.0000001)
+
+        let home = try FixtureSupport.tempDir()
+        defer { try? FileManager.default.removeItem(at: home) }
+
+        let conversations = home.appendingPathComponent("gemini/antigravity/conversations")
+        try FileManager.default.createDirectory(at: conversations, withIntermediateDirectories: true)
+        let usage = FixtureSupport.usageBlob(input: 100, output: 20, cacheRead: 80, messageId: "bot-norm")
+        try FixtureSupport.writeConversation(
+            db: conversations.appendingPathComponent("session-norm.db"),
+            steps: [(1, 15, FixtureSupport.stepMetadata(seconds: 1_700_000_000, usage: usage))],
+            gens: [FixtureSupport.genBlob(usage: usage)]
+        )
+        let agy = AntigravityAdapter.scan(geminiHome: home.appendingPathComponent("gemini"), timezone: TimeZone(secondsFromGMT: 0)!)
+        XCTAssertEqual(agy.records.count, 1)
+        XCTAssertEqual(agy.records[0].derivedTotal, .derived(200))
+        let agySnapshot = Aggregation.snapshot(records: agy.records, diagnostics: [], reconciliation: [], timeZone: TimeZone(secondsFromGMT: 0)!)
+        XCTAssertEqual(agySnapshot.cacheHitRatio!, 80.0 / 180.0, accuracy: 0.0000001)
+        XCTAssertEqual(agySnapshot.byProvider.first?.cacheHitRatio ?? -1, 80.0 / 180.0, accuracy: 0.0000001)
+
+        let sessions = home.appendingPathComponent("codex/sessions")
+        try FixtureSupport.writeCodexRollout(
+            file: sessions.appendingPathComponent("rollout-norm.jsonl"),
+            records: [
+                FixtureSupport.codexUsageRecord(threadId: "t-norm", responseId: "r-norm", timestamp: "2026-12-30T01:00:00Z", input: 100, cached: 80, output: 20, reasoning: 0, threadTotal: 120)
+            ]
+        )
+        let codex = CodexAdapter.scan(codexHome: home.appendingPathComponent("codex"), timezone: TimeZone(secondsFromGMT: 0)!)
+        XCTAssertEqual(codex.records.count, 1)
+        XCTAssertEqual(codex.records[0].derivedTotal, .derived(120))
+        let codexSnapshot = Aggregation.snapshot(records: codex.records, diagnostics: [], reconciliation: [], timeZone: TimeZone(secondsFromGMT: 0)!)
+        XCTAssertEqual(codexSnapshot.cacheHitRatio, 0.8)
+    }
+
     func testGeminiThoughtsAreNotAddedToOutput() {
         let total = Inclusion.geminiDerivedTotal(input: .reported(80), output: .reported(10), thoughts: .reported(5))
         XCTAssertEqual(total, .derived(95))
@@ -261,6 +299,23 @@ final class AccountingContractTests: XCTestCase {
         XCTAssertTrue(result.records.allSatisfy { $0.derivedTotal == Inclusion.codexDerivedTotal(input: $0.input, output: $0.output) })
         XCTAssertNotEqual(result.records.compactMap(\.derivedTotal.value).reduce(0, +), 110 + 165)
         XCTAssertEqual(Inclusion.codexCacheHitRatio(input: .reported(150), cachedInput: .reported(120)), 0.8)
+    }
+
+    func testCodexDuplicateLastTokenUsageWithUnchangedTotalDoesNotIncreaseTotal() throws {
+        let home = try FixtureSupport.tempDir()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let file = home.appendingPathComponent("sessions/rollout-dup.jsonl")
+        try FixtureSupport.writeCodexRollout(
+            file: file,
+            records: [
+                FixtureSupport.codexUsageRecord(threadId: "t-dup", responseId: "r-dup", timestamp: "2026-12-30T01:00:00Z", input: 100, cached: 80, output: 20, reasoning: 0, threadTotal: 120),
+                FixtureSupport.codexTokenCountEvent(timestamp: "2026-12-30T01:00:01Z", lastTotal: 120, cumulativeTotal: 120, input: 100, cached: 80, output: 20),
+                FixtureSupport.codexTokenCountEvent(timestamp: "2026-12-30T01:00:02Z", lastTotal: 120, cumulativeTotal: 120, input: 100, cached: 80, output: 20)
+            ]
+        )
+        let result = CodexAdapter.scan(codexHome: home, timezone: TimeZone(secondsFromGMT: 0)!)
+        XCTAssertEqual(result.records.count, 1)
+        XCTAssertEqual(result.records.compactMap(\.derivedTotal.value).reduce(0, +), 120)
     }
 
     func testCodexReadsCompressedRolloutAndSubagentParent() throws {

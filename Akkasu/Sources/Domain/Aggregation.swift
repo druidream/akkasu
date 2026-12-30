@@ -199,11 +199,12 @@ public enum Aggregation {
         let mixed = tools.count > 1
         let cacheHit: Double? = {
             if mixed { return nil }
+            guard allTime.cachedInput.unknownCount == 0 else { return nil }
             if tools == ["codex"] {
                 return Inclusion.codexCacheHitRatio(input: allTime.input.field, cachedInput: allTime.cachedInput.field)
             }
-            if tools.contains(where: { $0.hasPrefix("antigravity") }) {
-                return allTime.cacheHitRatio
+            if !tools.isEmpty && tools.allSatisfy({ $0.hasPrefix("antigravity") }) {
+                return Inclusion.cacheHitRatio(input: allTime.input.field, cachedInput: allTime.cachedInput.field)
             }
             return nil
         }()

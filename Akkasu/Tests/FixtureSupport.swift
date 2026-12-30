@@ -117,6 +117,38 @@ enum FixtureSupport {
         }
     }
 
+    static func codexTokenCountEvent(
+        timestamp: String,
+        lastTotal: Int,
+        cumulativeTotal: Int,
+        input: Int,
+        cached: Int,
+        output: Int
+    ) -> [String: Any] {
+        [
+            "timestamp": timestamp,
+            "type": "event_msg",
+            "payload": [
+                "type": "token_count",
+                "info": [
+                    "last_token_usage": [
+                        "input_tokens": input,
+                        "cached_input_tokens": cached,
+                        "output_tokens": output,
+                        "total_tokens": lastTotal
+                    ],
+                    "total_token_usage": [
+                        "input_tokens": input,
+                        "cached_input_tokens": cached,
+                        "output_tokens": output,
+                        "total_tokens": cumulativeTotal
+                    ]
+                ],
+                "rate_limits": ["primary": ["used_percent": 12]]
+            ]
+        ]
+    }
+
     static func writeCodexRollout(file: URL, records: [[String: Any]]) throws {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         let lines = try records.map { record -> String in
