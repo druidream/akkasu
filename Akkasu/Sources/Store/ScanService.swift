@@ -20,11 +20,12 @@ public enum ScanService {
         let antigravity = AntigravityAdapter.scan(geminiHome: gemini, timezone: timezone)
         let cursor = CursorAdapter.scan(stateDB: cursorDB, timezone: timezone)
         let grokResult = GrokBuildAdapter.scan(root: grok)
+        let codex = CodexAdapter.scan(codexHome: CodexAdapter.defaultHome(home: home), timezone: timezone)
         let others = DiagnosticsOnly.scan(home: home)
 
-        let records = antigravity.records + cursor.records + grokResult.records
+        let records = antigravity.records + cursor.records + grokResult.records + codex.records
         try store.upsert(records: records)
-        let diagnostics = antigravity.diagnostics + cursor.diagnostics + grokResult.diagnostics + others
+        let diagnostics = antigravity.diagnostics + cursor.diagnostics + grokResult.diagnostics + codex.diagnostics + others
         try store.replaceDiagnostics(diagnostics)
 
         let snapshot = Aggregation.snapshot(

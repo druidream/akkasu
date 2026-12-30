@@ -3,34 +3,9 @@ import Foundation
 public enum DiagnosticsOnly {
     public static func scan(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [SourceDiagnostic] {
         [
-            codex(home: home),
             claude(home: home),
             gemini(home: home)
         ]
-    }
-
-    private static func codex(home: URL) -> SourceDiagnostic {
-        let sessions = home.appendingPathComponent(".codex/sessions")
-        let state = home.appendingPathComponent(".codex/state_5.sqlite")
-        guard FileManager.default.fileExists(atPath: sessions.path) else {
-            return SourceDiagnostic(id: "codex", tool: "codex", status: .unavailable, path: sessions.path, summary: "Unavailable", evidence: "Codex sessions directory missing")
-        }
-        let plain = countFiles(sessions, suffix: ".jsonl")
-        let zst = countFiles(sessions, suffix: ".jsonl.zst")
-        var threadInfo = "state_5.sqlite missing"
-        if FileManager.default.fileExists(atPath: state.path), let sqlite = try? ReadOnlySQLite(path: state) {
-            if let row = try? sqlite.query("SELECT COUNT(*) AS n, SUM(tokens_used) AS tokens FROM threads").first {
-                threadInfo = "threads=\(row["n"]?.int64 ?? 0) tokens_used_sum=\(row["tokens"]?.int64 ?? 0)"
-            }
-        }
-        return SourceDiagnostic(
-            id: "codex",
-            tool: "codex",
-            status: .unavailable,
-            path: sessions.path,
-            summary: "Diagnostics only, not ingested",
-            evidence: "plain jsonl=\(plain) zst=\(zst). \(threadInfo). usage is incremental; thread_token_usage is cumulative; threads.tokens_used does not match rollout totals. MVP does not ingest Codex."
-        )
     }
 
     private static func claude(home: URL) -> SourceDiagnostic {
@@ -52,7 +27,7 @@ public enum DiagnosticsOnly {
             status: .unavailable,
             path: root.path,
             summary: "Diagnostics only, not ingested",
-            evidence: "jsonl=\(jsonl). \(stats). MVP does not ingest Claude Code."
+            evidence: "jsonl=\(jsonl). \(stats). This release does not ingest Claude Code."
         )
     }
 
@@ -68,7 +43,7 @@ public enum DiagnosticsOnly {
             status: .unavailable,
             path: tmp.path,
             summary: "Diagnostics only, not ingested",
-            evidence: "chat jsonl=\(chats). Sample leftover session uses tokens.total = input + output + thoughts. MVP does not ingest Gemini CLI."
+            evidence: "chat jsonl=\(chats). Sample leftover session uses tokens.total = input + output + thoughts. This release does not ingest Gemini CLI."
         )
     }
 

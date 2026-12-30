@@ -81,7 +81,7 @@ public final class LedgerStore: @unchecked Sendable {
             guard let id = row["id"]?.string,
                   let tool = row["tool"]?.string,
                   let statusRaw = row["status"]?.string,
-                  let status = Coverage(rawValue: statusRaw),
+                  let status = SourceStatus(rawValue: statusRaw),
                   let path = row["path"]?.string,
                   let summary = row["summary"]?.string,
                   let evidence = row["evidence"]?.string

@@ -45,6 +45,7 @@ public enum Inclusion {
         return .derived(inputValue + outputValue + thoughtValue)
     }
 
+    /// Antigravity: input excludes cache read.
     public static func cacheHitRatio(input: TokenField, cachedInput: TokenField) -> Double? {
         guard let inputValue = input.value, input.kind != .unknown,
               let cachedValue = cachedInput.value, cachedInput.kind != .unknown
@@ -54,6 +55,17 @@ public enum Inclusion {
         let denom = inputValue + cachedValue
         guard denom > 0 else { return nil }
         return Double(cachedValue) / Double(denom)
+    }
+
+    /// Codex: cached input is already included in input.
+    public static func codexCacheHitRatio(input: TokenField, cachedInput: TokenField) -> Double? {
+        guard let inputValue = input.value, input.kind != .unknown,
+              let cachedValue = cachedInput.value, cachedInput.kind != .unknown,
+              inputValue > 0
+        else {
+            return nil
+        }
+        return Double(cachedValue) / Double(inputValue)
     }
 
     public static func proto3Count(_ value: Int64?, anyTokenFieldPresent: Bool) -> TokenField {

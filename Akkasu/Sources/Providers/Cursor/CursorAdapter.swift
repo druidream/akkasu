@@ -162,7 +162,7 @@ public enum CursorAdapter {
 
         let composerCount = composers.count
         let missing = max(composerCount - composersWithUsage.count, 0)
-        let status: Coverage = records.isEmpty ? .unavailable : .partial
+        let status: SourceStatus = records.isEmpty ? .unavailable : .partial
         let diagnostic = SourceDiagnostic(
             id: "cursor",
             tool: "cursor",

@@ -240,6 +240,58 @@ final class AccountingContractTests: XCTestCase {
         XCTAssertEqual(snapshot.byProvider.count, 2)
     }
 
+    func testCodexSumsIncrementalUsageAndIgnoresCumulativeThreadTotals() throws {
+        let home = try FixtureSupport.tempDir()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let sessions = home.appendingPathComponent("sessions/2026/12/30")
+        let file = sessions.appendingPathComponent("rollout-a.jsonl")
+        try FixtureSupport.writeCodexRollout(
+            file: file,
+            records: [
+                FixtureSupport.codexUsageRecord(threadId: "t1", responseId: "r1", timestamp: "2026-12-30T01:00:00.000Z", input: 100, cached: 80, output: 10, reasoning: 4, threadTotal: 110),
+                FixtureSupport.codexUsageRecord(threadId: "t1", responseId: "r2", timestamp: "2026-12-30T01:01:00.000Z", input: 50, cached: 40, output: 5, reasoning: 1, threadTotal: 165),
+                FixtureSupport.codexUsageRecord(threadId: "t1", responseId: "r1", timestamp: "2026-12-30T01:00:00.000Z", input: 100, cached: 80, output: 10, reasoning: 4, threadTotal: 110)
+            ]
+        )
+        let result = CodexAdapter.scan(codexHome: home, timezone: TimeZone(secondsFromGMT: 0)!)
+        XCTAssertEqual(result.records.count, 2)
+        XCTAssertEqual(result.records.compactMap(\.derivedTotal.value).reduce(0, +), 165)
+        XCTAssertEqual(result.records.compactMap(\.input.value).reduce(0, +), 150)
+        XCTAssertEqual(result.records.compactMap(\.cachedInput.value).reduce(0, +), 120)
+        XCTAssertTrue(result.records.allSatisfy { $0.derivedTotal == Inclusion.codexDerivedTotal(input: $0.input, output: $0.output) })
+        XCTAssertNotEqual(result.records.compactMap(\.derivedTotal.value).reduce(0, +), 110 + 165)
+        XCTAssertEqual(Inclusion.codexCacheHitRatio(input: .reported(150), cachedInput: .reported(120)), 0.8)
+    }
+
+    func testCodexReadsCompressedRolloutAndSubagentParent() throws {
+        let home = try FixtureSupport.tempDir()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let plain = home.appendingPathComponent("plain.jsonl")
+        try FixtureSupport.writeCodexRollout(
+            file: plain,
+            records: [
+                FixtureSupport.codexUsageRecord(threadId: "child", responseId: "c1", timestamp: "2026-12-30T02:00:00Z", input: 20, cached: 10, output: 2, reasoning: 1, threadTotal: 22)
+            ]
+        )
+        let zst = home.appendingPathComponent("archived_sessions/rollout-child.jsonl.zst")
+        try FileManager.default.createDirectory(at: zst.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FixtureSupport.compressZstd(source: plain, destination: zst)
+        try FixtureSupport.writeCodexState(
+            db: home.appendingPathComponent("state_5.sqlite"),
+            threads: [
+                ("parent", "gpt-test", "user", nil),
+                ("child", "gpt-test", "subagent", "parent")
+            ],
+            edges: [("parent", "child")]
+        )
+        let result = CodexAdapter.scan(codexHome: home, timezone: TimeZone(secondsFromGMT: 0)!)
+        XCTAssertEqual(result.records.count, 1)
+        XCTAssertEqual(result.records[0].parentId, "parent")
+        XCTAssertEqual(result.records[0].subagentId, "child")
+        XCTAssertEqual(result.records[0].derivedTotal, .derived(22))
+        XCTAssertEqual(result.records[0].recordType, "token_usage_record-zst")
+    }
+
     func testReconciliationDelta() {
         let record = UsageRecord(
             id: "a",

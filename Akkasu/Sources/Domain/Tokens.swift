@@ -44,6 +44,23 @@ public enum Coverage: String, Codable, Sendable {
     case unavailable
 }
 
+/// Source availability is separate from record coverage.
+/// `discovered` means the store is present and readable, but this release does not ingest it.
+public enum SourceStatus: String, Codable, Sendable {
+    case complete
+    case partial
+    case discovered
+    case unavailable
+
+    public var coverage: Coverage {
+        switch self {
+        case .complete: return .complete
+        case .partial, .discovered: return .partial
+        case .unavailable: return .unavailable
+        }
+    }
+}
+
 public enum TokenFormat {
     public static func exact(_ value: Int64) -> String {
         let formatter = NumberFormatter()

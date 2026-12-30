@@ -117,6 +117,105 @@ enum FixtureSupport {
         }
     }
 
+    static func writeCodexRollout(file: URL, records: [[String: Any]]) throws {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let lines = try records.map { record -> String in
+            let data = try JSONSerialization.data(withJSONObject: record)
+            return String(data: data, encoding: .utf8) ?? ""
+        }
+        try lines.joined(separator: "\n").appending("\n").write(to: file, atomically: true, encoding: .utf8)
+    }
+
+    static func codexUsageRecord(
+        threadId: String,
+        responseId: String,
+        timestamp: String,
+        model: String = "gpt-test",
+        input: Int,
+        cached: Int,
+        output: Int,
+        reasoning: Int,
+        threadTotal: Int,
+        turnTotal: Int? = nil
+    ) -> [String: Any] {
+        let total = input + output
+        return [
+            "timestamp": timestamp,
+            "ordinal": 1,
+            "type": "token_usage_record",
+            "payload": [
+                "thread_id": threadId,
+                "session_id": threadId,
+                "turn_id": "turn-\(responseId)",
+                "response_id": responseId,
+                "model": model,
+                "usage": [
+                    "input_tokens": input,
+                    "cached_input_tokens": cached,
+                    "cache_write_input_tokens": 0,
+                    "output_tokens": output,
+                    "reasoning_output_tokens": reasoning,
+                    "total_tokens": total
+                ],
+                "turn_token_usage": [
+                    "input_tokens": input,
+                    "cached_input_tokens": cached,
+                    "output_tokens": output,
+                    "total_tokens": turnTotal ?? total
+                ],
+                "thread_token_usage": [
+                    "input_tokens": input,
+                    "cached_input_tokens": cached,
+                    "output_tokens": output,
+                    "total_tokens": threadTotal
+                ]
+            ]
+        ]
+    }
+
+    static func writeCodexState(db: URL, threads: [(id: String, model: String, source: String, parent: String?)], edges: [(parent: String, child: String)]) throws {
+        var handle: OpaquePointer?
+        guard sqlite3_open(db.path, &handle) == SQLITE_OK, let handle else {
+            throw SQLiteError.open("codex fixture open failed")
+        }
+        defer { sqlite3_close(handle) }
+        exec(handle, "CREATE TABLE threads (id TEXT PRIMARY KEY, model TEXT, thread_source TEXT, attached_thread_parent_id TEXT)")
+        exec(handle, "CREATE TABLE thread_spawn_edges (parent_thread_id TEXT, child_thread_id TEXT PRIMARY KEY, status TEXT)")
+        for thread in threads {
+            var statement: OpaquePointer?
+            sqlite3_prepare_v2(handle, "INSERT INTO threads(id, model, thread_source, attached_thread_parent_id) VALUES (?, ?, ?, ?)", -1, &statement, nil)
+            sqlite3_bind_text(statement, 1, thread.id, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+            sqlite3_bind_text(statement, 2, thread.model, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+            sqlite3_bind_text(statement, 3, thread.source, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+            if let parent = thread.parent {
+                sqlite3_bind_text(statement, 4, parent, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+            } else {
+                sqlite3_bind_null(statement, 4)
+            }
+            sqlite3_step(statement)
+            sqlite3_finalize(statement)
+        }
+        for edge in edges {
+            var statement: OpaquePointer?
+            sqlite3_prepare_v2(handle, "INSERT INTO thread_spawn_edges(parent_thread_id, child_thread_id, status) VALUES (?, ?, 'completed')", -1, &statement, nil)
+            sqlite3_bind_text(statement, 1, edge.parent, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+            sqlite3_bind_text(statement, 2, edge.child, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+            sqlite3_step(statement)
+            sqlite3_finalize(statement)
+        }
+    }
+
+    static func compressZstd(source: URL, destination: URL) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/zstd")
+        process.arguments = ["-q", "-f", "-o", destination.path, source.path]
+        try process.run()
+        process.waitUntilExit()
+        if process.terminationStatus != 0 {
+            throw SQLiteError.copy("zstd fixture compression failed")
+        }
+    }
+
     static func writeGrokSession(db: URL, value: Data) throws {
         var handle: OpaquePointer?
         guard sqlite3_open(db.path, &handle) == SQLITE_OK, let handle else {

@@ -73,12 +73,12 @@ public struct UsageRecord: Codable, Sendable, Equatable, Identifiable {
 public struct SourceDiagnostic: Codable, Sendable, Equatable, Identifiable {
     public var id: String
     public var tool: String
-    public var status: Coverage
+    public var status: SourceStatus
     public var path: String
     public var summary: String
     public var evidence: String
 
-    public init(id: String, tool: String, status: Coverage, path: String, summary: String, evidence: String) {
+    public init(id: String, tool: String, status: SourceStatus, path: String, summary: String, evidence: String) {
         self.id = id
         self.tool = tool
         self.status = status
