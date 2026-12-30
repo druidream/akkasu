@@ -1,0 +1,39 @@
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+.DS_Store
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+timeline.xctimeline
+playground.xcworkspace
+.idea/
+
+# Local ledgers, source databases, and sidecar files
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.db-wal
+*.db-shm
+*.vscdb
+*.vscdb-wal
+*.vscdb-shm
+
+# Raw logs, transcripts, and generated scan output
+*.log
+*.jsonl
+*.jsonl.zst
+scan-output/
+tmp/
+
+# Credentials and local environment
+.env
+.env.*
+*.pem
+*.p12
+credentials.json
